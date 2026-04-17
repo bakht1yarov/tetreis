@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tetris</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Segoe UI', sans-serif; background: #0d0d1a; color: #fff; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+  .game-wrap { display: flex; gap: 1.5rem; align-items: flex-start; }
+  canvas { border: 2px solid #333; border-radius: 4px; display: block; }
+  .sidebar { width: 140px; }
+  .sidebar h2 { font-size: 1.2rem; color: #a29bfe; margin-bottom: 1rem; text-align: center; }
+  .panel { background: rgba(255,255,255,0.04); border: 1px solid #333; border-radius: 10px; padding: 1rem; margin-bottom: 1rem; text-align: center; }
+  .panel label { font-size: 0.72rem; color: #888; letter-spacing: 2px; display: block; margin-bottom: 4px; }
+  .panel .val { font-size: 1.5rem; font-weight: 700; color: #a29bfe; font-family: monospace; }
+  .next-label { font-size: 0.72rem; color: #888; letter-spacing: 2px; margin-bottom: 6px; }
+  canvas#nextCanvas { border: 1px solid #333; border-radius: 6px; margin: 0 auto; display: block; }
+  .controls { font-size: 0.72rem; color: #555; line-height: 2; }
+  .start-btn { width: 100%; padding: 8px; background: #a29bfe; color: #fff; border: none; border-radius: 8px; cursor: pointer; font-size: 0.85rem; font-weight: 600; transition: background 0.2s; }
+  .start-btn:hover { background: #8e7cf0; }
+  .overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.7); display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 4px; }
+  .overlay h2 { font-size: 1.5rem; margin-bottom: 0.5rem; }
+  .overlay p { color: #aaa; font-size: 0.9rem; }
+  .canvas-wrap { position: relative; }
+</style>
+</head>
+<body>
+<div class="game-wrap">
+  <div class="canvas-wrap">
+    <canvas id="tetris" width="200" height="400"></canvas>
+    <div class="overlay" id="overlay">
+      <h2>🎮 TETRIS</h2>
+      <p style="margin-bottom:1rem">Boshlash uchun tugmani bosing</p>
+    </div>
+  </div>
+  <div class="sidebar">
+    <h2>TETRIS</h2>
+    <div class="panel"><label>BALL</label><div class="val" id="score">0</div></div>
+    <div class="panel"><label>DARAJA</label><div class="val" id="level">1</div></div>
+    <div class="panel"><label>QATORLAR</label><div class="val" id="lines">0</div></div>
+    <div class="panel">
+      <div class="next-label">KEYINGI</div>
+      <canvas id="nextCanvas" width="80" height="80"></canvas>
+    </div>
+    <button class="start-btn" id="startBtn" onclick="startGame()">▶ Boshlash</button>
+    <div class="controls" style="margin-top:1rem">
+      <div>← → Ko'chirish</div>
+      <div>↑ Aylantirish</div>
+      <div>↓ Tushirish</div>
+      <div>Boʻshliq: Tez</div>
+      <div>P: Pauza</div>
+    </div>
+  </div>
+</div>
+<script>
+const canvas = document.getElementById('tetris');
+const ctx = canvas.getContext('2d');
+const nextCanvas = document.getElementById('nextCanvas');
+const nCtx = nextCanvas.getContext('2d');
+const COLS = 10, ROWS = 20, BLOCK = 20;
+const COLORS = ['','#e74c3c','#e67e22','#f1c40f','#2ecc71','#3498db','#9b59b6','#1abc9c'];
+const PIECES = [
+  [[1,1,1,1]],
+  [[2,2],[2,2]],
+  [[0,3,0],[3,3,3]],
+  [[4,0],[4,0],[4,4]],
+  [[0,5],[0,5],[5,5]],
+  [[6,6,0],[0,6,6]],
+  [[0,7,7],[7,7,0]],
+];
+let board, piece, nextPiece, score, lines, level, gameLoop, running, paused;
+function createBoard() { return Array.from({length:ROWS},()=>Array(COLS).fill(0)); }
+function randomPiece() { const p = PIECES[Math.floor(Math.random()*PIECES.length)]; return { shape:p, x:Math.floor(COLS/2)-Math.floor(p[0].length/2), y:0 }; }
+function rotate(shape) { return shape[0].map((_,i)=>shape.map(row=>row[i]).reverse()); }
+function valid(shape,x,y) { return shape.every((row,dy)=>row.every((v,dx)=>!v||(x+dx>=0&&x+dx<COLS&&y+dy<ROWS&&(!board[y+dy]||!board[y+dy][x+dx])))); }
+function place() {
+  piece.shape.forEach((row,dy)=>row.forEach((v,dx)=>{ if(v&&piece.y+dy>=0) board[piece.y+dy][piece.x+dx]=v; }));
+  let cleared=0;
+  board=board.filter(row=>{if(row.every(v=>v)){cleared++;return false;}return true;});
+  while(board.length<ROWS) board.unshift(Array(COLS).fill(0));
+  lines+=cleared; score+=([0,40,100,300,1200][cleared]||0)*(level); level=Math.floor(lines/10)+1;
+  document.getElementById('score').textContent=score;
+  document.getElementById('level').textContent=level;
+  document.getElementById('lines').textContent=lines;
+  piece=nextPiece; nextPiece=randomPiece();
+  if(!valid(piece.shape,piece.x,piece.y)){gameOver();return;}
+  drawNext();
+}
+function drawBlock(c,x,y,size=BLOCK) {
+  c.fillStyle=COLORS[x]||'#333';
+  c.fillRect(y*size+1,x*size+1,size-2,size-2);
+  c.fillStyle='rgba(255,255,255,0.12)';
+  c.fillRect(y*size+1,x*size+1,size-2,4);
+}
+function draw() {
+  ctx.fillStyle='#0d0d1a'; ctx.fillRect(0,0,canvas.width,canvas.height);
+  // Grid
+  ctx.strokeStyle='#1a1a2e'; ctx.lineWidth=0.5;
+  for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++) { ctx.strokeRect(c*BLOCK,r*BLOCK,BLOCK,BLOCK); }
+  // Board
+  board.forEach((row,r)=>row.forEach((v,c)=>{ if(v) drawBlock(ctx,v,r,c); }));
+  // Ghost piece
+  let ghostY=piece.y;
+  while(valid(piece.shape,piece.x,ghostY+1)) ghostY++;
+  if(ghostY!==piece.y) { ctx.globalAlpha=0.2; piece.shape.forEach((row,dy)=>row.forEach((v,dx)=>{if(v)drawBlock(ctx,v,ghostY+dy,piece.x+dx);})); ctx.globalAlpha=1; }
+  // Current piece
+  piece.shape.forEach((row,dy)=>row.forEach((v,dx)=>{ if(v) drawBlock(ctx,v,piece.y+dy,piece.x+dx); }));
+}
+function drawNext() {
+  nCtx.fillStyle='rgba(255,255,255,0.04)'; nCtx.fillRect(0,0,80,80);
+  const s=16, ox=(80-nextPiece.shape[0].length*s)/2, oy=(80-nextPiece.shape.length*s)/2;
+  nextPiece.shape.forEach((row,r)=>row.forEach((v,c)=>{ if(v){nCtx.fillStyle=COLORS[v];nCtx.fillRect(ox+c*s+1,oy+r*s+1,s-2,s-2);}}));
+}
+function drop() { if(valid(piece.shape,piece.x,piece.y+1)) piece.y++; else place(); draw(); }
+function startGame() {
+  board=createBoard(); score=0; lines=0; level=1; running=true; paused=false;
+  document.getElementById('score').textContent=0;
+  document.getElementById('level').textContent=1;
+  document.getElementById('lines').textContent=0;
+  document.getElementById('overlay').style.display='none';
+  document.getElementById('startBtn').textContent='↺ Restart';
+  piece=randomPiece(); nextPiece=randomPiece(); drawNext();
+  clearInterval(gameLoop); gameLoop=setInterval(()=>{if(!paused)drop();},Math.max(50,800-level*70));
+}
+function gameOver() { running=false; clearInterval(gameLoop); const ov=document.getElementById('overlay'); ov.style.display='flex'; ov.innerHTML=`<h2>😔 O'YIN TUGADI</h2><p style="color:#aaa;margin:8px 0">Ball: ${score}</p><p style="color:#666">Qayta boshlash uchun tugmani bosing</p>`; }
+document.addEventListener('keydown',e=>{
+  if(!running||paused)return;
+  if(e.key==='ArrowLeft'){if(valid(piece.shape,piece.x-1,piece.y))piece.x--;draw();}
+  else if(e.key==='ArrowRight'){if(valid(piece.shape,piece.x+1,piece.y))piece.x++;draw();}
+  else if(e.key==='ArrowDown'){drop();}
+  else if(e.key==='ArrowUp'){const r=rotate(piece.shape);if(valid(r,piece.x,piece.y))piece.shape=r;draw();}
+  else if(e.key===' '){e.preventDefault();while(valid(piece.shape,piece.x,piece.y+1))piece.y++;place();draw();}
+  else if(e.key==='p'||e.key==='P'){paused=!paused;}
+});
+</script>
+</body>
+</html>
